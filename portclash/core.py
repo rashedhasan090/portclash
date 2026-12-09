@@ -139,16 +139,15 @@ def analyze(root):
                     findings.append({"rule": "port-mismatch", "port": r.port, "severity": "warn",
                         "message": f"{r.kind} port {r.port} in '{svc}' is not in its exposed/container ports {sorted(expose)}",
                         "where": [f"{os.path.relpath(r.file, root)}:{r.line}"]})
-    # 3. dockerfile EXPOSE never mapped in a compose in same dir
-    for svc, ds in by_svc.items():
-        ex = [d for d in ds if d.kind == "expose"]
-        cont = {d.port for d in ds if d.kind == "container"}
-        if ex and cont:
-            for e in ex:
-                if e.port not in cont:
-                    findings.append({"rule": "expose-unmapped", "port": e.port, "severity": "info",
-                        "message": f"Dockerfile EXPOSE {e.port} has no matching container port mapping {sorted(cont)}",
-                        "where": [f"{os.path.relpath(e.file, root)}:{e.line}"]})
+    # 3. dockerfile EXPOSE never mapped in a compose/k8s file in same dir
+    for d in decls:
+        if d.kind != "expose": continue
+        dr = os.path.dirname(d.file)
+        cont = {x.port for x in decls if x.kind == "container" and os.path.dirname(x.file) == dr}
+        if cont and d.port not in cont:
+            findings.append({"rule": "expose-unmapped", "port": d.port, "severity": "info",
+                "message": f"Dockerfile EXPOSE {d.port} has no matching container port mapping {sorted(cont)}",
+                "where": [f"{os.path.relpath(d.file, root)}:{d.line}"]})
     # 4. privileged host ports
     for d in decls:
         if d.kind == "host" and d.port < 1024:
